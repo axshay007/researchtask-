@@ -1,0 +1,58 @@
+name: Process English-Hindi Dataset
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install datasets==2.20.0 pandas==2.2.2 openpyxl==3.1.5
+      - name: Process dataset and export Excel
+        run: |
+          python - << 'PY'
+          import pandas as pd
+          from datasets import load_dataset
+          def wc(s): return len([t for t in str(s).split() if t])
+          ds = load_dataset('ainlpml/english-hindi', split='train')
+          english=[]; hindi=[]
+          for ex in ds:
+            en=None; hi=None
+            tr=ex.get('translation')
+            if isinstance(tr, dict): en=tr.get('en'); hi=tr.get('hi')
+            else: en=ex.get('en'); hi=ex.get('hi')
+            if not en or not hi: continue
+            wce=wc(en); wch=wc(hi)
+            if not (5 <= wce <= 50 and 5 <= wch <= 50): continue
+            diff=wce-wch
+            if not (-10 <= diff <= 10): continue
+            english.append(en); hindi.append(hi)
+          df=pd.DataFrame({'English Sentences':english,'Hindi Sentences':hindi})
+          df['Word Count (English)']=df['English Sentences'].apply(wc)
+          df['Word Count (Hindi)']=df['Hindi Sentences'].apply(wc)
+          df['Difference between Word Count (English) and Word Count (Hindi)']=df['Word Count (English)']-df['Word Count (Hindi)']
+          import os; os.makedirs('outputs', exist_ok=True)
+          df.to_excel('outputs/cleaned_english_hindi.xlsx', index=False)
+          print('Wrote outputs/cleaned_english_hindi.xlsx')
+          PY
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cleaned_english_hindi
+          path: outputs/cleaned_english_hindi.xlsx
+      - name: Commit Excel back to repo
+        run: |
+          git config user.name automation
+          git config user.email automation@users.noreply.github.com
+          git add outputs/cleaned_english_hindi.xlsx
+          git commit -m 'Add cleaned English-Hindi Excel output via CI' || echo No changes
+          git push
